@@ -535,21 +535,35 @@
   }
 
   async function downloadOsOfficial(fileId, fallbackUrl) {
-    const osKey = localStorage.getItem('os_api_key');
-    if (!osKey || !fileId) return window.open(fallbackUrl, '_blank');
-    try {
-      const res = await fetch('https://api.opensubtitles.com/api/v1/download', {
-        method: 'POST',
-        headers: { 'Api-Key': osKey, 'Content-Type': 'application/json', 'User-Agent': 'MovieSubHub StremioEdition v5.2' },
-        body: JSON.stringify({ file_id: fileId })
-      });
-      const data = await res.json();
-      if (data.link) window.open(data.link, '_blank');
-      else window.open(fallbackUrl, '_blank');
-    } catch (e) {
-      window.open(fallbackUrl, '_blank');
-    }
+  const osKey = localStorage.getItem('os_api_key');
+  if (!osKey || !fileId) return window.open(fallbackUrl, '_blank');
+  try {
+    const res = await fetch('https://api.opensubtitles.com/api/v1/download', {
+      method: 'POST',
+      headers: {
+        'Api-Key': osKey,
+        'Content-Type': 'application/json',
+        'User-Agent': 'MovieSubHub StremioEdition v5.2'
+      },
+      body: JSON.stringify({ file_id: fileId })
+    });
+    const data = await res.json();
+    if (!data.link) return window.open(fallbackUrl, '_blank');
+
+    // Lấy nội dung file và ép tải về máy với đuôi .srt
+    const fileRes = await fetch(data.link);
+    const blob = await fileRes.blob();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = data.file_name || 'subtitle.srt';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(a.href);
+  } catch (e) {
+    window.open(fallbackUrl, '_blank');
   }
+}
 
   // Bộ đọc tổng quát cho Stremio Addon Stream (Torrentio & TorrentsDB)
   function parseStremioStream(st, addonLabel) {
