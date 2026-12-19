@@ -335,28 +335,28 @@
   }
 
   function parseReleaseInfo(name) {
-    const upper = (name || '').toUpperCase();
-    const isCam = /\b(CAM|HDCAM|TS|HDTS|TELESYNC|TC|HDTC|PREDVD|SCR|DVDSCR|R5|480P|360P)\b/.test(upper);
+  const upper = (name || '').toUpperCase();
+  const isCam = /\b(HD)?(CAM(RIP|SUB|VN|FIX)?|TS|TELESYNC|TC|TELECINE|PREDVD|DVDSCR|SCR|R5|WORKPRINT)\b/.test(upper);
 
-    let resolution = 'OTHER';
-    if (/\b(2160P|4K|UHD)\b/.test(upper)) resolution = '2160p';
-    else if (/\b1080P\b/.test(upper)) resolution = '1080p';
-    else if (/\b720P\b/.test(upper)) resolution = '720p';
+  let resolution = 'OTHER';
+  if (/\b(2160P|4K|UHD)\b/.test(upper)) resolution = '2160p';
+  else if (/\b1080P\b/.test(upper)) resolution = '1080p';
+  else if (/\b720P\b/.test(upper)) resolution = '720p';
 
-    let source = 'KHÁC';
-    if (/BLURAY|BLU-RAY|BDRIP|BRRIP|REMUX|BDREMUX/.test(upper)) source = 'BLURAY';
-    else if (/WEB-DL|WEBDL|WEBRIP|AMZN|NF\.|DSNP|ATVP|HMAX|IT\.WEB|WEB\b/.test(upper)) source = 'WEB-DL';
-    else if (isCam) source = 'CAM/RẠP';
+  let source = 'KHÁC';
+  if (isCam) source = 'CAM/RẠP';
+  else if (/BLURAY|BLU-RAY|BDRIP|BRRIP|REMUX|BDREMUX/.test(upper)) source = 'BLURAY';
+  else if (/WEB-DL|WEBDL|WEBRIP|AMZN|NF\.|DSNP|ATVP|HMAX|IT\.WEB|\bWEB\b/.test(upper)) source = 'WEB-DL';
 
-    let group = '';
-    const clean = (name || '').replace(/\.(srt|zip|mkv|mp4|avi|vi|vie)$/i, '');
-    const bracketMatch = clean.match(/\[([a-zA-Z0-9._-]+)\]$/);
-    const dashMatch = clean.match(/-([a-zA-Z0-9]+)$/);
-    if (bracketMatch) group = bracketMatch[1].toUpperCase();
-    else if (dashMatch && dashMatch[1].length >= 2 && dashMatch[1].length <= 15) group = dashMatch[1].toUpperCase();
+  let group = '';
+  const clean = (name || '').replace(/\.(srt|zip|mkv|mp4|avi|vi|vie)$/i, '');
+  const bracketMatch = clean.match(/\[([a-zA-Z0-9._-]+)\]$/);
+  const dashMatch = clean.match(/-([a-zA-Z0-9]+)$/);
+  if (bracketMatch) group = bracketMatch[1].toUpperCase();
+  else if (dashMatch && dashMatch[1].length >= 2 && dashMatch[1].length <= 15) group = dashMatch[1].toUpperCase();
 
-    return { source, group, resolution, isCam };
-  }
+  return { source, group, resolution, isCam };
+}
 
   function parseSizeToGB(sizeStr) {
     if (!sizeStr) return null;
@@ -744,24 +744,43 @@
   }
 
   function computeMatchScore(sub, tor) {
-    if (!sub) return { matchType: 'none', score: 0 };
-    const subUpper = sub.release.toUpperCase();
-    const torUpper = tor.title.toUpperCase();
+  if (!sub) return { matchType: 'none', score: 0 };
 
-    const sameGroup = sub.group && tor.group && (tor.group.includes(sub.group) || sub.group.includes(tor.group));
-    if (sameGroup) return { matchType: 'exact', score: 100 };
+  // 1. Trùng nhóm phát hành (chính xác nhất)
+  if (sub.group && tor.group && (tor.group === sub.group || tor.group.includes(sub.group) || sub.group.includes(tor.group))) {
+    return { matchType: 'exact', score: 100 };
+  }
 
-    const tokens = subUpper.split(/[\s.\-_[\]()]+/).filter(w => w.length >= 3 && !['2024','2025','2026','1080P','2160P','720P','X264','X265','H264','H265','AAC','VIE','SRT'].includes(w));
-    let tokenHits = 0;
-    tokens.forEach(tk => { if (torUpper.includes(tk)) tokenHits++; });
-
-    const sameSource = sub.source !== 'KHÁC' && sub.source === tor.source;
-    if (sameSource && tokenHits >= 2) return { matchType: 'exact', score: 90 };
-    if (sameSource) return { matchType: 'source', score: 50 };
-    if (tokenHits >= 2) return { matchType: 'source', score: 40 };
-
+  // 2. Chỉ tính khớp nguồn khi cả 2 đều rõ nguồn và GIỐNG NHAU
+  const sameSource = sub.source !== 'KHÁC' && tor.source !== 'KHÁC' && sub.source === tor.source;
+  if (sub.source !== 'KHÁC' && tor.source !== 'KHÁC' && sub.source !== tor.source) {
     return { matchType: 'none', score: 0 };
   }
+
+  // 3. Loại bỏ tên phim, năm phát hành và từ khóa rác trước khi so khớp từ khóa kỹ thuật
+  const stopWords = new Set([
+    ...(currentTitle || '').toUpperCase().split(/[\s.\-_[\]()]+/),
+    currentYear,
+    '2020', '2021', '2022', '2023', '2024', '2025', '2026',
+    '1080P', '2160P', '720P', '4K', 'UHD', 'X264', 'X265', 'H264', 'H265',
+    'HEVC', 'AAC', 'AC3', 'DDP', 'ATMOS', '10BIT', 'VIE', 'VIETSUB', 'SRT', 'SUB', 'RIP'
+  ].filter(Boolean));
+
+  const subTokens = sub.release.toUpperCase()
+    .split(/[\s.\-_[\]()]+/)
+    .filter(w => w.length >= 2 && !stopWords.has(w));
+  const torUpper = tor.title.toUpperCase();
+
+  let tokenHits = 0;
+  subTokens.forEach(tk => {
+    if (torUpper.includes(tk)) tokenHits++;
+  });
+
+  if (sameSource && tokenHits >= 1) return { matchType: 'exact', score: 85 };
+  if (sameSource) return { matchType: 'source', score: 60 };
+
+  return { matchType: 'none', score: 0 };
+}
 
   function renderTorrents() {
     const box = document.getElementById('torContainer');
